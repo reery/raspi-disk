@@ -1,6 +1,7 @@
-from flask import Flask, render_template, request, jsonify
 import subprocess
 import re
+import json
+from flask import Flask, render_template, request, jsonify
 
 app = Flask(__name__)
 
@@ -26,31 +27,26 @@ def get_drive_status(device_path):
     except Exception as e:
         return 'Error'
 
+@app.route('/api/drives')
 def get_drives():
-    """Parses system commands to build a list of drives."""
-    drives = []
     try:
-        df_output = subprocess.check_output(['df', '-h']).decode('utf-8').splitlines()
+        # Run lsblk with JSON output
+        result = subprocess.run(
+            ['lsblk', '-o', 'NAME,SIZE,TYPE,MOUNTPOINT,FSTYPE,MODEL', '--json'],
+            capture_output=True,
+            text=True,
+            check=True
+        )
         
-        for line in df_output[1:]:
-            parts = line.split()
-            if len(parts) >= 6 and parts[0].startswith('/dev/sd'):
-                device = parts[0]
-                base_dev = device.rstrip('0123456789') # Turns /dev/sda1 into /dev/sda
-                status = get_drive_status(base_dev)
-                
-                drives.append({
-                    "device": device,
-                    "base_device": base_dev, # Added this so the frontend knows what to test
-                    "total": parts[1],
-                    "free": parts[3],
-                    "mount": parts[5],
-                    "status": status
-                })
-    except Exception as e:
-        print(f"Error reading drives: {e}")
+        # Parse the JSON string into a Python dictionary
+        drives_data = json.loads(result.stdout)
         
-    return drives
+        # Send it to your frontend!
+        return jsonify(drives_data)
+        
+    except subprocess.CalledProcessError as e:
+        return jsonify({"error": "Failed to retrieve drive info", "details": str(e)}), 500
+
 
 # --- NEW ROUTE FOR SPEED TESTS ---
 @app.route('/api/speedtest')
